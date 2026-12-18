@@ -9,8 +9,9 @@ ICONSET  := build/AppIcon.iconset
 
 all: bundle
 
-bundle: icon
+bundle: $(ICON_OUT)
 	swift build -c release
+	rm -rf "$(BUNDLE)"
 	@mkdir -p "$(BUNDLE)/Contents/MacOS" "$(BUNDLE)/Contents/Resources"
 	cp "$(BIN_DIR)/$(APP_NAME)" "$(BUNDLE)/Contents/MacOS/"
 	cp -R "$(BIN_DIR)/MDView_MDView.bundle" "$(BUNDLE)/Contents/Resources/"
@@ -20,7 +21,9 @@ bundle: icon
 	codesign --force -s - "$(BUNDLE)"
 	@echo "✓ $(BUNDLE) is ready"
 
-icon:
+icon: $(ICON_OUT)
+
+$(ICON_OUT): $(ICON_SRC)
 	@mkdir -p build
 	@if [ -f "$(ICON_SRC)" ]; then \
 		rm -rf "$(ICONSET)" && mkdir -p "$(ICONSET)" && \
@@ -42,6 +45,7 @@ icon:
 	fi
 
 install: bundle
+	rm -rf "/Applications/$(APP_NAME).app"
 	cp -R "$(BUNDLE)" /Applications/
 	@echo "✓ Installed to /Applications/$(APP_NAME).app"
 

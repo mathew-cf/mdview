@@ -12,15 +12,15 @@ A lightweight macOS app for reading Markdown files. Renders `.md` files with Git
 
 ## Features
 
-- **Live reload** -- automatically re-renders when the file changes on disk
+- **Live reload** -- automatically re-renders when the file or referenced local images/assets change on disk
 - **Quick Open** (`Cmd+P`) -- fuzzy-search any Markdown file in the current directory
 - **Find in page** (`Cmd+F`) -- search within the rendered document with match highlighting
 - **Drag & drop** -- drop a file or folder onto the window to open it
 - **Directory-aware** -- open a folder to browse all its Markdown files
 - **GitHub styling** -- light and dark themes that follow your system appearance
 - **Syntax highlighting** -- fenced code blocks highlighted via highlight.js
-- **Mermaid diagrams** -- fenced `mermaid` blocks rendered as SVG, with light/dark theme support
-- **External links** -- clicked links open in your default browser
+- **Mermaid diagrams** -- fenced `mermaid` blocks rendered as interactive SVGs with pan, zoom, fit-to-view, fullscreen expand, and light/dark theme support
+- **Links** -- `#heading` anchors scroll in place (GitHub-style heading IDs), relative links to other Markdown files open in MDView (including `other.md#section`), everything else opens in its default app
 - **No dependencies** -- pure Swift + WebKit, no external packages
 
 ## Install
@@ -53,7 +53,7 @@ make
 # Open a file
 open -a MDView README.md
 
-# Open a directory (auto-loads README if present)
+# Open a directory (opens Quick Open)
 open -a MDView ~/projects/my-repo
 
 # Or pass a path directly
@@ -99,7 +99,7 @@ Sources/MDView/
 
 Markdown is rendered client-side in a `WKWebView` using [marked.js](https://github.com/markedjs/marked), [highlight.js](https://github.com/highlightjs/highlight.js), and [mermaid.js](https://github.com/mermaid-js/mermaid). The JS libraries and CSS themes live in `Resources/` and are bundled via Swift Package Manager -- no network requests, no external runtime dependencies.
 
-File changes are detected via GCD's `DispatchSource` file system events. When the file is modified, the new content is base64-encoded and sent to the web view via `evaluateJavaScript`.
+File changes are detected via GCD's `DispatchSource` file system events. When the file is modified, the updated content is pushed to the web view via `callAsyncJavaScript`, and referenced local images/assets are watched and cache-busted in place.
 
 ## License
 

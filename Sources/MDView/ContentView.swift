@@ -9,8 +9,9 @@ struct ContentView: View {
                 if appState.fileURL != nil {
                     MarkdownWebView(
                         markdown: appState.markdownContent,
-                        baseURL: appState.fileURL?.deletingLastPathComponent(),
+                        fileURL: appState.fileURL,
                         zoomLevel: appState.zoomLevel,
+                        reloadToken: appState.reloadToken,
                         appState: appState
                     )
                 } else {

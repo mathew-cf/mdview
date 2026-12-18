@@ -12,6 +12,7 @@ class AppState: ObservableObject {
     @Published var isQuickOpenVisible = false
     @Published var isFindVisible = false
     @Published var zoomLevel: Double = 1.0
+    @Published var reloadToken: Int = 0
 
     weak var webView: WKWebView?
 
@@ -77,8 +78,9 @@ class AppState: ObservableObject {
     func loadDirectory(_ url: URL) {
         directoryURL = url
         markdownFiles = []
-        Task { await fileWatcher?.stop() }
+        let previous = fileWatcher
         fileWatcher = nil
+        Task { await previous?.stop() }
         fileURL = nil
         markdownContent = ""
         fileName = url.lastPathComponent
@@ -121,6 +123,14 @@ class AppState: ObservableObject {
 
     func reload() {
         readFile()
+        reloadToken &+= 1
+        if let watcher = fileWatcher {
+            Task { [weak self] in
+                if !(await watcher.isAttached) {
+                    self?.startWatching()
+                }
+            }
+        }
     }
 
     private func readFile() {
@@ -133,7 +143,9 @@ class AppState: ObservableObject {
     }
 
     private func startWatching() {
-        Task { await fileWatcher?.stop() }
+        let previous = fileWatcher
+        fileWatcher = nil
+        Task { await previous?.stop() }
         guard let url = fileURL else { return }
         let watcher = FileWatcher(url: url) { [weak self] in
             Task { @MainActor [weak self] in

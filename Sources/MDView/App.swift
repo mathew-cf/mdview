@@ -4,12 +4,15 @@ import AppKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var pendingOpenURL: URL?
+    private var hasLaunched = false
+    var openNewWindow: (() -> Void)?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.regular)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        hasLaunched = true
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -29,16 +32,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func handleOpenURL(_ url: URL) {
+        Log.debug("handleOpenURL: \(url.path) activeAppState=\(activeAppState() != nil) hasLaunched=\(hasLaunched)")
         if let appState = activeAppState() {
             _ = appState.openURL(url)
+            NSApp.activate(ignoringOtherApps: true)
             return
         }
         pendingOpenURL = url
+        if hasLaunched {
+            openNewWindow?()
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 
     func consumePendingOpenURL(for appState: AppState) {
         guard let url = pendingOpenURL else { return }
         pendingOpenURL = nil
+        Log.debug("consumePendingOpenURL: \(url.path)")
         _ = appState.openURL(url)
     }
 }
@@ -48,9 +58,10 @@ struct MDViewApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) var appDelegate
 
     var body: some Scene {
-        WindowGroup {
-            AppWindowView()
+        WindowGroup(id: "viewer") {
+            AppWindowView(appDelegate: appDelegate)
         }
+        .handlesExternalEvents(matching: [])
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Open…") {
@@ -112,7 +123,9 @@ struct MDViewApp: App {
 }
 
 private struct AppWindowView: View {
+    let appDelegate: AppDelegate
     @StateObject private var appState = AppState()
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         ContentView()
@@ -121,19 +134,22 @@ private struct AppWindowView: View {
             .background(
                 WindowAccessor { window in
                     WindowRegistry.shared.register(window: window, state: appState)
-                    if let appDelegate = NSApp.delegate as? AppDelegate {
-                        appDelegate.consumePendingOpenURL(for: appState)
-                    }
+                    appDelegate.openNewWindow = { openWindow(id: "viewer") }
+                    appDelegate.consumePendingOpenURL(for: appState)
                 }
             )
             .onAppear {
+                appDelegate.openNewWindow = { openWindow(id: "viewer") }
                 Task { @MainActor in
                     if !handleCommandLineArgs() {
-                        if let appDelegate = NSApp.delegate as? AppDelegate {
-                            appDelegate.consumePendingOpenURL(for: appState)
-                        }
+                        appDelegate.consumePendingOpenURL(for: appState)
                     }
                 }
+            }
+            .onOpenURL { url in
+                Log.debug("onOpenURL: \(url.path)")
+                _ = appState.openURL(url)
+                NSApp.activate(ignoringOtherApps: true)
             }
     }
 
@@ -199,25 +215,55 @@ private func activeAppState() -> AppState? {
 @MainActor
 private final class WindowRegistry {
     static let shared = WindowRegistry()
-    private var states: [ObjectIdentifier: Weak<AppState>] = [:]
+    private struct Entry {
+        let window: Weak<NSWindow>
+        let state: Weak<AppState>
+    }
+    private var entries: [ObjectIdentifier: Entry] = [:]
+    private var closeObservers: [ObjectIdentifier: NSObjectProtocol] = [:]
 
     func register(window: NSWindow, state: AppState) {
-        states[ObjectIdentifier(window)] = Weak(state)
+        let id = ObjectIdentifier(window)
+        entries[id] = Entry(window: Weak(window), state: Weak(state))
+        if closeObservers[id] == nil {
+            closeObservers[id] = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.unregister(id: id)
+                }
+            }
+        }
         cleanup()
     }
 
     func appState(for window: NSWindow) -> AppState? {
         cleanup()
-        return states[ObjectIdentifier(window)]?.value
+        return entries[ObjectIdentifier(window)]?.state.value
     }
 
     func anyAppState() -> AppState? {
         cleanup()
-        return states.values.compactMap { $0.value }.first
+        return entries.values.first { $0.window.value?.isVisible == true }?.state.value
+            ?? entries.values.compactMap { $0.state.value }.first
+    }
+
+    private func unregister(id: ObjectIdentifier) {
+        entries.removeValue(forKey: id)
+        if let observer = closeObservers.removeValue(forKey: id) {
+            NotificationCenter.default.removeObserver(observer)
+        }
     }
 
     private func cleanup() {
-        states = states.filter { $0.value.value != nil }
+        let deadIDs = entries.compactMap { id, entry in
+            (entry.window.value == nil || entry.state.value == nil) ? id : nil
+        }
+        for id in deadIDs {
+            unregister(id: id)
+        }
     }
 }
 
